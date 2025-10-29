@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'models/transaction.dart';
+import 'services/hive_service.dart';
+
 class MoneyManagemant extends StatefulWidget {
   const MoneyManagemant({super.key});
 
@@ -6,48 +9,71 @@ class MoneyManagemant extends StatefulWidget {
   State<MoneyManagemant> createState() => _MoneyManagemantState();
 }
 
-class _MoneyManagemantState extends State<MoneyManagemant> with SingleTickerProviderStateMixin{
- late TabController _tabController;
+class _MoneyManagemantState extends State<MoneyManagemant> with SingleTickerProviderStateMixin {
+  late TabController _tabController;
 
- List<Map<String,dynamic>> _income = [];
- List<Map<String,dynamic>> _expense = [];
- double get totalIncome => _income.fold(0,(sum, item)=> sum+item["amount"]);
- double get totalExpense => _expense.fold(0,(sum, item)=> sum+item["amount"]);
- double get totalBalance => totalIncome - totalExpense;
- void _addEntry(String title, double amount, DateTime date, bool isIncome){
-   setState(() {
-     if(isIncome){
-       _income.add(
-         {
-           "title": title,
-           "amount": amount,
-           "date": date,
-         }
-       );
-     }else{
-       _expense.add({
-         "title": title,
-         "amount": amount,
-         "date": date,
-       });
-     }
-   });
- }
+  List<Transaction> get _income => HiveService.getAllTransactions().where((trx) => trx.isIncome).toList();
+  List<Transaction> get _expense => HiveService.getAllTransactions().where((trx) => !trx.isIncome).toList();
+
+  double get totalIncome => HiveService.getTotalIncome();
+  double get totalExpense => HiveService.getTotalExpense();
+  double get totalBalance => HiveService.getTotalBalance();
+
+
+  String get balanceText => totalBalance.toInt().toString();
+  String get incomeText => totalIncome.toInt().toString();
+  String get expenseText => totalExpense.toInt().toString();
+
+  void _addEntry(String title, double amount, DateTime date, bool isIncome) async {
+    final transaction = Transaction(
+      title: title,
+      amount: amount,
+      isIncome: isIncome,
+      time: date,
+    );
+
+    await HiveService.saveTransaction(transaction);
+    setState(() {});
+  }
+
+  void _deleteTransaction(int index, bool isIncome) async {
+    final allTransactions = HiveService.getAllTransactions();
+    int actualIndex = -1;
+
+
+    for (int i = 0; i < allTransactions.length; i++) {
+      if (allTransactions[i].isIncome == isIncome) {
+        if (index == 0) {
+          actualIndex = i;
+          break;
+        }
+        index--;
+      }
+    }
+
+    if (actualIndex != -1) {
+      await HiveService.deleteTransaction(actualIndex);
+      setState(() {});
+    }
+  }
+
   @override
   void initState() {
-    // TODO: implement initState
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
   }
-  void _showFABOptions(BuildContext context){
-    showModalBottomSheet(context: context, builder: (context){
-      return Container(
-        padding: EdgeInsets.symmetric(horizontal: 20, vertical: 30),
-        height: 120,
-        width: double.infinity,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
+
+  void _showFABOptions(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) {
+        return Container(
+          padding: EdgeInsets.symmetric(horizontal: 20, vertical: 30),
+          height: 120,
+          width: double.infinity,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
               Expanded(
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
@@ -63,8 +89,11 @@ class _MoneyManagemantState extends State<MoneyManagemant> with SingleTickerProv
                   },
                   child: Text(
                     "Add Money",
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold,
-                    color: Colors.white),
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ),
@@ -84,434 +113,389 @@ class _MoneyManagemantState extends State<MoneyManagemant> with SingleTickerProv
                   },
                   child: Text(
                     "Add Expense",
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold,
-                    color: Colors.white),
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ),
-          ],
-
-        ),
-      );
-    });
-
+            ],
+          ),
+        );
+      },
+    );
   }
-  void _showFrom({required bool isIncome}){
+
+  void _showFrom({required bool isIncome}) {
     TextEditingController titleController = TextEditingController();
     TextEditingController amountController = TextEditingController();
     DateTime enterDate = DateTime.now();
-    showModalBottomSheet(context: context, builder: (context){
-      return Column(
-        children: [
-          SizedBox(height: 20,),
-          Text(
-            isIncome ? "Add Income" : "Add Earning",style: TextStyle(
-            fontWeight: FontWeight.w900,
-            fontSize: 20,
-          ),
-          ),
-          SizedBox(height: 20,),
-          Padding(
-            padding: const EdgeInsets.all(10.0),
-            child: Container(
-              child: Column(
-                children: [
-                  TextField(
-                    controller: titleController,
-                    decoration: InputDecoration(
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) {
+        return SingleChildScrollView(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(height: 20),
+              Text(
+                isIncome ? "Add Income" : "Add Expense",
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 20,
+                ),
+              ),
+              SizedBox(height: 20),
+              Padding(
+                padding: const EdgeInsets.all(10.0),
+                child: Column(
+                  children: [
+                    TextField(
+                      controller: titleController,
+                      decoration: InputDecoration(
                         hintText: "Enter Title",
                         labelText: "Title",
-                        labelStyle: TextStyle(
-                          color: Colors.grey,
-                        ),
-                        floatingLabelStyle: TextStyle(
-                          color: Color(0xff8D1FE1),
-                        ),
+                        labelStyle: TextStyle(color: Colors.grey),
+                        floatingLabelStyle: TextStyle(color: Color(0xff8D1FE1)),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Colors.grey),
                         ),
                         focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide(
-                                color: Color(0xff8D1FE1)
-                            )
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: Color(0xff8D1FE1)),
                         ),
-
                         border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide(
-                              color: Colors.grey,
-                            )
-                        )
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: Colors.grey),
+                        ),
+                      ),
                     ),
-                  ),
-                  SizedBox(height: 10,),
-                  TextField(
-                    controller: amountController,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
+                    SizedBox(height: 10),
+                    TextField(
+                      controller: amountController,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
                         hintText: "Enter Amount",
                         labelText: "Amount",
-                        labelStyle: TextStyle(
-                          color: Colors.grey,
-                        ),
-                        floatingLabelStyle: TextStyle(
-                          color: Color(0xff8D1FE1),
-                        ),
+                        labelStyle: TextStyle(color: Colors.grey),
+                        floatingLabelStyle: TextStyle(color: Color(0xff8D1FE1)),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Colors.grey),
                         ),
                         focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide(
-                                color: Color(0xff8D1FE1)
-                            )
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: Color(0xff8D1FE1)),
                         ),
-
                         border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide(
-                              color: Colors.grey,
-                            )
-                        )
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: Colors.grey),
+                        ),
+                      ),
                     ),
-                  ),
-                  SizedBox(height: 20,),
-                  ElevatedButton(
+                    SizedBox(height: 20),
+                    ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: isIncome ? Colors.green : Colors.red,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
-
                         ),
-                        padding: EdgeInsets.symmetric(vertical: 15,horizontal: 20),
+                        padding: EdgeInsets.symmetric(vertical: 15, horizontal: 20),
                       ),
-                      onPressed: (){
-                        if(titleController.text.isNotEmpty || amountController.text.isNotEmpty){
-                          _addEntry(titleController.text, double.parse(amountController.text), enterDate, isIncome);
+                      onPressed: () {
+                        if (titleController.text.isNotEmpty && amountController.text.isNotEmpty) {
+                          _addEntry(
+                            titleController.text,
+                            double.parse(amountController.text),
+                            enterDate,
+                            isIncome,
+                          );
                           Navigator.pop(context);
-
                         }
-                      }, child: Text(isIncome ? "Add Income" : "Add Expense",style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    fontSize: 15,
-                    color: Colors.white
-                  ),)),
-                ],
+                      },
+                      child: Text(
+                        isIncome ? "Add Income" : "Add Expense",
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 15,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: 20),
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
-
-
-
-        ],
-
-
-      );
-    });
+        );
+      },
+    );
   }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
       body: Column(
         children: [
-          Column(
-            children: [
-              Stack(
-                children: [
-                  Container(
-                  height: 320,
+
+          Container(
+            height: 320,
+            child: Stack(
+              children: [
+                Container(
+                  height: 220,
                   width: double.infinity,
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    gradient: LinearGradient(
+                      colors: [Color(0xff8D1FE1), Colors.purple],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
                     borderRadius: BorderRadius.only(
-                      bottomRight: Radius.circular(20),
                       bottomLeft: Radius.circular(20),
-                    )
+                      bottomRight: Radius.circular(20),
+                    ),
                   ),
                 ),
-                  Container(
-                    alignment: Alignment.topLeft,
-                    height: 220,
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Color(0xff8D1FE1),
-                            Colors.purple,
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                      borderRadius: BorderRadius.only(
-                        bottomLeft: Radius.circular(20),
-                        bottomRight: Radius.circular(20),
-                      )
-                    ),
-
-                  ),
-
-                  Positioned(
-                    top: 55,
-                    left: 0,
-                    right: 0,
-                    child: Container(
-
-                      padding: EdgeInsets.symmetric(horizontal: 20,),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            children: [
-                              Text("Wallcome Back, Arafath",style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w900,
-                                fontSize: 20,
-                              ),),
-                            ],
+                Positioned(
+                  top: 55,
+                  left: 0,
+                  right: 0,
+                  child: Container(
+                    padding: EdgeInsets.symmetric(horizontal: 20),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          "Ay Bay",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 30,
                           ),
-                          Icon(Icons.notifications_outlined,size: 30,color: Colors.white,)
-
-                        ],
-                      ),
+                        ),
+                        Icon(Icons.notifications_outlined, size: 30, color: Colors.white)
+                      ],
                     ),
                   ),
-                  Positioned(
-                    top: 110,
-                    left: 0,
-                    right: 0,
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 20),
-                      child: Container(
-                        padding: EdgeInsets.all(20),
-                        height: 200,
-                        width: double.infinity,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(10),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.grey.withOpacity(0.1),
-                              spreadRadius: 10,
-                              blurRadius: 7,
-                            )
-                          ]
+                ),
+                Positioned(
+                  top: 110,
+                  left: 20,
+                  right: 20,
+                  child: Container(
+                    padding: EdgeInsets.all(20),
+                    height: 200,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.grey.withOpacity(0.1),
+                          spreadRadius: 10,
+                          blurRadius: 7,
+                        )
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          "Your Balance",
+                          style: TextStyle(
+                            color: Color(0xff8D1FE1),
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                          ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-
+                        Text(
+                          "৳$balanceText",
+                          style: TextStyle(
+                            color: Colors.black,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        SizedBox(height: 30),
+                        Divider(color: Colors.grey.withOpacity(0.3), thickness: 2),
+                        SizedBox(height: 20),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Container(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text("Your Balance",style: TextStyle(
-                                    color: Color(0xff8D1FE1),
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w900,
-                                  ),),
-                                  Text(totalBalance.toString(),style: TextStyle(
-                                    color: Colors.black,
+                            Column(
+                              children: [
+                                Text(
+                                  "Your Income",
+                                  style: TextStyle(
+                                    color: Colors.grey,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                Text(
+                                  "৳$incomeText",
+                                  style: TextStyle(
+                                    color: Colors.green,
                                     fontSize: 17,
                                     fontWeight: FontWeight.w900,
-                                  ),),
-                                ],
-                              ),
-
-                            ),
-                            SizedBox(height: 30,),
-                            Container(
-                              width: double.infinity,
-                              child: Divider(
-                                color: Colors.grey.withOpacity(0.3),
-                                thickness: 2,
-
-
-                              ),
-                            ),
-                            Container(
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Container(
-                                    child: Column(
-                                      children: [
-                                        Text("Your Income",style: TextStyle(
-                                          color: Colors.grey,
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w500,
-                                        ),),
-                                        Text(totalIncome.toString(),style: TextStyle(
-                                          color: Colors.green,
-                                          fontSize: 17,
-                                          fontWeight: FontWeight.w900,
-                                        ),),
-
-                                      ],
-                                    ),
                                   ),
-                                  Container(
-                                    child: Column(
-                                      children: [
-                                        Text("Your Expense",style: TextStyle(
-                                          color: Colors.red,
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w500,
-                                        ),),
-                                        Text(totalExpense.toString(),style: TextStyle(
-                                          color: Colors.red,
-                                          fontSize: 17,
-                                          fontWeight: FontWeight.w900,
-                                        ),),
-
-                                      ],
-                                    ),
+                                ),
+                              ],
+                            ),
+                            Column(
+                              children: [
+                                Text(
+                                  "Your Expense",
+                                  style: TextStyle(
+                                    color: Colors.red,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
                                   ),
-                                ],
-                              ),
-                            )
-
+                                ),
+                                Text(
+                                  "৳$expenseText",
+                                  style: TextStyle(
+                                    color: Colors.red,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ],
-                        ),
-                      ),
+                        )
+                      ],
                     ),
-                  )
-
-                ],
-              )
-            ],
+                  ),
+                )
+              ],
+            ),
           ),
+
+
           TabBar(
             controller: _tabController,
-              unselectedLabelColor: Colors.grey[400],
-              indicatorColor:  Color(0xff8D1FE1),
+            unselectedLabelColor: Colors.grey[400],
+            indicatorColor: Color(0xff8D1FE1),
+            labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            tabs: [
+              Tab(text: "Income", icon: Icon(Icons.arrow_drop_up, size: 18)),
+              Tab(text: "Expense", icon: Icon(Icons.arrow_drop_down, size: 18)),
+            ],
+          ),
 
 
-              labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-              tabs:[
-            Tab(text: "Income",
-              icon: Icon(Icons.arrow_drop_up, size: 18),
-              iconMargin: EdgeInsets.only(bottom: 2),
-            ),
-            Tab(text: "Expense",
-              icon: Icon(Icons.arrow_drop_down, size: 18),
-              iconMargin: EdgeInsets.only(bottom: 2),
-            ),
-          ]),
           Expanded(
             child: TabBarView(
               controller: _tabController,
               children: [
-                _buildList(_income, Colors.green, true),
-                _buildList(_expense, Colors.red, false),
+                _buildTransactionList(_income, Colors.green, true),
+                _buildTransactionList(_expense, Colors.red, false),
               ],
-            )
-
+            ),
           )
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: ()=>_showFABOptions(context),
+        onPressed: () => _showFABOptions(context),
         backgroundColor: Color(0xff8D1FE1),
-        child: Icon(Icons.add,size: 30,color: Colors.white,),
+        child: Icon(Icons.add, size: 30, color: Colors.white),
       ),
-
     );
   }
-}
-Widget _buildList(List<Map<String,dynamic>>item, Color color,bool isIncome){
-  return ListView.builder(
-    itemCount: item.length,
-    itemBuilder: (context,index){
-      return Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(10.0),
-              child: Container(
-                  height: 100,
-                  width: double.infinity,
+
+  Widget _buildTransactionList(List<Transaction> items, Color color, bool isIncome) {
+    return items.isEmpty
+        ? Center(
+      child: Text(
+        "No ${isIncome ? 'income' : 'expense'} transactions",
+        style: TextStyle(fontSize: 16, color: Colors.grey),
+      ),
+    )
+        : ListView.builder(
+      itemCount: items.length,
+      itemBuilder: (context, index) {
+        final transaction = items[index];
+
+        String amountText = transaction.amount.toInt().toString();
+
+        return Dismissible(
+          key: Key(transaction.time.millisecondsSinceEpoch.toString()),
+          direction: DismissDirection.endToStart,
+          background: Container(
+            color: Colors.red,
+            alignment: Alignment.centerRight,
+            padding: EdgeInsets.only(right: 20),
+            child: Icon(Icons.delete, color: Colors.white),
+          ),
+          onDismissed: (direction) {
+            _deleteTransaction(index, isIncome);
+          },
+          child: Container(
+            margin: EdgeInsets.all(10),
+            padding: EdgeInsets.all(15),
+            decoration: BoxDecoration(
+              color: Colors.grey.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(15),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
-                    color: Colors.grey.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(20),
+                    color: color.withOpacity(0.2),
+                    shape: BoxShape.circle,
                   ),
-                  child:Row(
+                  child: Icon(
+                    isIncome ? Icons.arrow_upward : Icons.arrow_downward,
+                    color: color,
+                  ),
+                ),
+                SizedBox(width: 15),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.all(15.0),
-                        child: Container(
-                          height: double.infinity,
-                          width: 10,
-                          decoration: BoxDecoration(
-                              color: isIncome? Colors.green : Colors.red,
-                              borderRadius: BorderRadius.circular(10)
-                          ),
+                      Text(
+                        transaction.title,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                      SizedBox(width: 5,),
-                      CircleAvatar(
-                        radius: 26,
-                        backgroundColor: isIncome ? Colors.green : Colors.red.withOpacity(0.2),
-                        child: Icon(isIncome ? Icons.arrow_upward_outlined : Icons.arrow_downward),
-                      ),
-                      SizedBox(width: 10,),
-                      Expanded(
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Container(
-                              height: double.infinity,
-                              alignment: Alignment.center,
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text("৳${item[index]["amount"]}",style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w900,
-                                    color: color,
-
-                                  ),),
-                                  SizedBox(height: 10,),
-                                  Text(item[index]["title"],style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w900,
-                                      color: Colors.grey
-
-                                  ),)
-                                ],
-                              ),
-                            ),
-                            Container(
-                              child:Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 10,horizontal: 10),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(item[index]["date"].toString(),style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w900,
-                                        color: Colors.grey
-
-                                    ),),
-                                    SizedBox(),
-                                  ],
-                                ),
-                              ),
-
-                            ),
-
-                          ],
+                      SizedBox(height: 5),
+                      Text(
+                        "${transaction.time.day}/${transaction.time.month}/${transaction.time.year}",
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey,
                         ),
                       ),
-
                     ],
-                  )
-              ),
-            )
-          ],
+                  ),
+                ),
+                Text(
+                  "৳$amountText",
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
-    });
+      },
+    );
+  }
 }
